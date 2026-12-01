@@ -1,0 +1,16 @@
+[package]
+name = "firemark-gui"
+version = "0.1.0"
+edition = "2021"
+description = "Graphical frontend for the firemark watermarking CLI."
+
+[dependencies]
+firemark = { path = ".." }
+eframe = "0.37"
+rfd = "0.18"
+image = "0.25"
+clap = "4"
+anyhow = "1"
+toml = "0.8"
+[build-dependencies]
+winresource = "0.1"

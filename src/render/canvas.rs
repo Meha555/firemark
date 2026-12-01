@@ -1,4 +1,4 @@
-use ab_glyph::FontArc;
+use ab_glyph::{Font, FontArc, ScaleFont};
 use image::{Rgba, RgbaImage};
 use imageproc::drawing;
 
@@ -81,8 +81,25 @@ impl Canvas {
         }
     }
 
-    /// Draw text onto the canvas.
+    /// Draw text onto the canvas.  Supports line breaks: each line is drawn
+    /// below the previous one, advancing by the font's line height.
     pub fn draw_text(
+        &mut self,
+        font: &FontArc,
+        text: &str,
+        x: f32,
+        y: f32,
+        scale: f32,
+        color: Rgba<u8>,
+    ) {
+        let line_height = font.as_scaled(ab_glyph::PxScale::from(scale)).height();
+        for (i, line) in text.split('\n').enumerate() {
+            let ly = y + i as f32 * line_height;
+            self.draw_single_line(font, line, x, ly, scale, color);
+        }
+    }
+
+    fn draw_single_line(
         &mut self,
         font: &FontArc,
         text: &str,

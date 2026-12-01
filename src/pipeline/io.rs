@@ -11,6 +11,13 @@ pub enum FileFormat {
     Tiff,
 }
 
+impl FileFormat {
+    /// Return all filename extensions accepted by firemark.
+    pub const fn formats_string() -> &'static [&'static str] {
+        &["jpg", "jpeg", "png", "pdf", "webp", "tif", "tiff"]
+    }
+}
+
 /// Detect format from file extension.
 pub fn detect_format(path: &Path) -> Result<FileFormat> {
     match path

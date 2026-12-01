@@ -32,7 +32,7 @@ pub fn load_font(name: Option<&str>, weight: FontWeight) -> Result<FontArc> {
 }
 
 /// Return a font that contains `ch`, falling back to the embedded CJK font.
-pub(crate) fn font_for_char<'a>(font: &'a FontArc, ch: char) -> &'a FontArc {
+pub(crate) fn font_for_char(font: &FontArc, ch: char) -> &FontArc {
     if font.glyph_id(ch).0 == 0 {
         static FALLBACK: std::sync::LazyLock<FontArc> = std::sync::LazyLock::new(|| {
             FontArc::try_from_slice(CJK_SANS_REGULAR)
@@ -46,9 +46,22 @@ pub(crate) fn font_for_char<'a>(font: &'a FontArc, ch: char) -> &'a FontArc {
 
 /// Measure the rendered width and height of `text` at the given scale.
 ///
-/// Returns `(width, height)` in pixels.
+/// Supports line breaks: width is the longest line, height is the line count
+/// times the line height. Returns `(width, height)` in pixels.
 pub fn measure_text(font: &FontArc, text: &str, scale: f32) -> (f32, f32) {
     let px_scale = PxScale::from(scale);
+    let line_height = font.as_scaled(px_scale).height();
+    let mut max_width: f32 = 0.0;
+    let mut lines: usize = 0;
+    for line in text.split('\n') {
+        max_width = max_width.max(measure_line(font, line, px_scale));
+        lines += 1;
+    }
+    (max_width, line_height * lines as f32)
+}
+
+/// 单行文本的渲染宽度。
+fn measure_line(font: &FontArc, text: &str, px_scale: PxScale) -> f32 {
     let mut width: f32 = 0.0;
     let mut prev: Option<(ab_glyph::GlyphId, &FontArc)> = None;
 
@@ -64,9 +77,7 @@ pub fn measure_text(font: &FontArc, text: &str, scale: f32) -> (f32, f32) {
         width += scaled.h_advance(glyph_id);
         prev = Some((glyph_id, ch_font));
     }
-
-    let height = font.as_scaled(px_scale).height();
-    (width, height)
+    width
 }
 
 /// Compute a font scale so that `text` fills approximately `target_ratio` of `canvas_width`.
@@ -125,5 +136,16 @@ mod tests {
         let mixed = measure_text(&font, "A我", scale).0;
         // 跨字体边界无 kern，混排宽度应等于各段宽度之和。
         assert!((mixed - (latin + cjk)).abs() < 0.01);
+    }
+
+    #[test]
+    fn measures_multiline_text() {
+        let font = load_font(None, FontWeight::Regular).expect("embedded font must load");
+        let scale = 40.0;
+        let (single_w, single_h) = measure_text(&font, "A", scale);
+        let (multi_w, multi_h) = measure_text(&font, "A\nA", scale);
+        // 两行高度累加，宽度取最长行。
+        assert!((multi_h - single_h * 2.0).abs() < 0.01);
+        assert!((multi_w - single_w).abs() < 0.01);
     }
 }

@@ -308,7 +308,14 @@ fn rasterize_pdf_page(
     let prefix = output_path.with_extension("");
 
     // Try pdftoppm (poppler-utils) — best cross-platform option.
-    let result = std::process::Command::new("pdftoppm")
+    let mut command = std::process::Command::new("pdftoppm");
+    // Disable popup window on windows.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let result = command
         .args([
             "-png",
             "-r",
@@ -357,6 +364,38 @@ fn rasterize_pdf_page(
          Linux:   apt install poppler-utils\n  \
          Windows: choco install poppler"
     )
+}
+
+/// Rasterize a single PDF page to an RGBA image, for GUI preview.
+///
+/// Uses the same external renderer as `rasterize_pdf_page`, writing a
+/// temporary PNG then loading it into memory.
+pub fn rasterize_pdf_preview(
+    pdf_path: &std::path::Path,
+    page_num: u32,
+    dpi: u32,
+) -> anyhow::Result<image::RgbaImage> {
+    let temp_dir = std::env::temp_dir();
+    let pid = std::process::id();
+    let temp_png = temp_dir.join(format!("firemark_preview_{pid}.png"));
+    rasterize_pdf_page(pdf_path, page_num, dpi, &temp_png).with_context(|| {
+        format!(
+            "Failed to rasterize PDF preview page {page_num}: {}",
+            pdf_path.display()
+        )
+    })?;
+    let img = image::open(&temp_png)
+        .with_context(|| "Failed to open rasterized PDF page")?
+        .to_rgba8();
+    let _ = std::fs::remove_file(&temp_png);
+    Ok(img)
+}
+
+/// Return the number of pages in a PDF.
+pub fn pdf_page_count(pdf_path: &std::path::Path) -> anyhow::Result<u32> {
+    let doc = Document::load(pdf_path)
+        .with_context(|| format!("Failed to load PDF: {}", pdf_path.display()))?;
+    Ok(doc.get_pages().len() as u32)
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
