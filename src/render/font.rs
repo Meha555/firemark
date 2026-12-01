@@ -9,6 +9,8 @@ static LIBERATION_SANS_REGULAR: &[u8] =
 static LIBERATION_SANS_BOLD: &[u8] = include_bytes!("../../assets/fonts/LiberationSans-Bold.ttf");
 static LIBERATION_MONO_REGULAR: &[u8] =
     include_bytes!("../../assets/fonts/LiberationMono-Regular.ttf");
+// Embedded CJK fallback font for characters missing from Liberation Sans.
+static CJK_SANS_REGULAR: &[u8] = include_bytes!("../../assets/fonts/NotoSansSC-VF.ttf");
 
 /// Load a font by name or file path, selecting the appropriate weight.
 ///
@@ -17,6 +19,8 @@ static LIBERATION_MONO_REGULAR: &[u8] =
 /// - `"mono"` returns the embedded Liberation Mono Regular.
 /// - A path containing `'.'` or `'/'` is loaded from the filesystem.
 /// - Anything else falls back to the embedded sans font.
+///
+/// Missing glyphs are rendered through the embedded Noto Sans SC fallback.
 pub fn load_font(name: Option<&str>, weight: FontWeight) -> Result<FontArc> {
     match name {
         None | Some("sans") | Some("default") => load_embedded_sans(weight),
@@ -27,26 +31,41 @@ pub fn load_font(name: Option<&str>, weight: FontWeight) -> Result<FontArc> {
     }
 }
 
+/// Return a font that contains `ch`, falling back to the embedded CJK font.
+pub(crate) fn font_for_char<'a>(font: &'a FontArc, ch: char) -> &'a FontArc {
+    if font.glyph_id(ch).0 == 0 {
+        static FALLBACK: std::sync::LazyLock<FontArc> = std::sync::LazyLock::new(|| {
+            FontArc::try_from_slice(CJK_SANS_REGULAR)
+                .expect("embedded CJK font must be a valid OpenType font")
+        });
+        &FALLBACK
+    } else {
+        font
+    }
+}
+
 /// Measure the rendered width and height of `text` at the given scale.
 ///
 /// Returns `(width, height)` in pixels.
 pub fn measure_text(font: &FontArc, text: &str, scale: f32) -> (f32, f32) {
     let px_scale = PxScale::from(scale);
-    let scaled = font.as_scaled(px_scale);
-
     let mut width: f32 = 0.0;
-    let mut prev: Option<ab_glyph::GlyphId> = None;
+    let mut prev: Option<(ab_glyph::GlyphId, &FontArc)> = None;
 
     for ch in text.chars() {
-        let glyph_id = font.glyph_id(ch);
-        if let Some(prev_id) = prev {
-            width += scaled.kern(prev_id, glyph_id);
+        let ch_font = font_for_char(font, ch);
+        let scaled = ch_font.as_scaled(px_scale);
+        let glyph_id = ch_font.glyph_id(ch);
+        if let Some((prev_id, prev_font)) = prev {
+            if std::ptr::eq(prev_font, ch_font) {
+                width += scaled.kern(prev_id, glyph_id);
+            }
         }
         width += scaled.h_advance(glyph_id);
-        prev = Some(glyph_id);
+        prev = Some((glyph_id, ch_font));
     }
 
-    let height = scaled.height();
+    let height = font.as_scaled(px_scale).height();
     (width, height)
 }
 
@@ -82,4 +101,29 @@ fn load_from_file(path: &str) -> Result<FontArc> {
         .map_err(|e| FiremarkError::Font(format!("Failed to read font file '{path}': {e}")))?;
     FontArc::try_from_vec(bytes)
         .map_err(|e| FiremarkError::Font(format!("Failed to parse font file '{path}': {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use ab_glyph::Font;
+
+    use super::{font_for_char, load_font, measure_text};
+    use crate::cli::args::FontWeight;
+
+    #[test]
+    fn resolves_missing_chinese_glyphs_through_fallback() {
+        let font = load_font(None, FontWeight::Regular).expect("embedded font must load");
+        assert_ne!(font_for_char(&font, '我').glyph_id('我').0, 0);
+    }
+
+    #[test]
+    fn mixed_script_measurement_is_additive_across_fonts() {
+        let font = load_font(None, FontWeight::Regular).expect("embedded font must load");
+        let scale = 40.0;
+        let latin = measure_text(&font, "A", scale).0;
+        let cjk = measure_text(&font, "我", scale).0;
+        let mixed = measure_text(&font, "A我", scale).0;
+        // 跨字体边界无 kern，混排宽度应等于各段宽度之和。
+        assert!((mixed - (latin + cjk)).abs() < 0.01);
+    }
 }

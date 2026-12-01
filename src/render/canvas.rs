@@ -2,6 +2,7 @@ use ab_glyph::FontArc;
 use image::{Rgba, RgbaImage};
 use imageproc::drawing;
 
+use crate::render::font::{font_for_char, measure_text};
 /// Canvas wrapper around an `RgbaImage` providing convenient drawing operations.
 pub struct Canvas {
     img: RgbaImage,
@@ -82,6 +83,39 @@ impl Canvas {
 
     /// Draw text onto the canvas.
     pub fn draw_text(
+        &mut self,
+        font: &FontArc,
+        text: &str,
+        x: f32,
+        y: f32,
+        scale: f32,
+        color: Rgba<u8>,
+    ) {
+        let mut run_font: Option<&FontArc> = None;
+        let mut run = String::new();
+        let mut run_x = x;
+
+        for ch in text.chars() {
+            let ch_font = font_for_char(font, ch);
+            if let Some(current_font) = run_font {
+                if !std::ptr::eq(current_font, ch_font) {
+                    self.draw_text_run(current_font, &run, run_x, y, scale, color);
+                    run_x += measure_text(current_font, &run, scale).0;
+                    run.clear();
+                    run_font = Some(ch_font);
+                }
+            } else {
+                run_font = Some(ch_font);
+            }
+            run.push(ch);
+        }
+
+        if let Some(current_font) = run_font {
+            self.draw_text_run(current_font, &run, run_x, y, scale, color);
+        }
+    }
+
+    fn draw_text_run(
         &mut self,
         font: &FontArc,
         text: &str,

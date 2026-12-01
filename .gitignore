@@ -1,0 +1,23 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Rust build output
+target/
+
+outs/
+*.tmp
+*.exe
+*.ilk
+*.pdb
+*.d
+
+# Artifacts
+demo/leak
